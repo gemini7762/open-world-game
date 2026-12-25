@@ -20,7 +20,7 @@ const shotMode = params.get('shot');
 let vw = 1280;
 let vh = 720;
 function resize() {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = Math.min(window.innerWidth < 900 ? 1.5 : 2, window.devicePixelRatio || 1);
   vw = window.innerWidth;
   vh = window.innerHeight;
   canvas.width = Math.round(vw * dpr);
@@ -88,18 +88,37 @@ window.addEventListener('keydown', (e) => {
   keys.add(k);
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+const joy = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0, moved: false, t0: 0 };
 canvas.addEventListener('pointerdown', (e) => {
   ensureAudio();
   if (state.mode === 'title') { startGame(); return; }
   if (state.mode === 'dialog') { advanceDialog(); return; }
   if (state.mode === 'map') { state.mode = 'play'; return; }
-  // Click to walk toward a point; click near the courier to swing.
-  const cam = camera();
-  const wx = e.clientX + cam.x;
-  const wy = e.clientY + cam.y;
-  if (Math.hypot(wx - state.player.x, wy - state.player.y) < 70) swingSword();
-  else state.clickTarget = { x: wx, y: wy };
+  joy.active = true; joy.id = e.pointerId;
+  joy.sx = e.clientX; joy.sy = e.clientY; joy.dx = 0; joy.dy = 0;
+  joy.moved = false; joy.t0 = performance.now();
+  canvas.setPointerCapture(e.pointerId);
 });
+canvas.addEventListener('pointermove', (e) => {
+  if (!joy.active || e.pointerId !== joy.id) return;
+  joy.dx = e.clientX - joy.sx;
+  joy.dy = e.clientY - joy.sy;
+  if (Math.hypot(joy.dx, joy.dy) > 14) { joy.moved = true; state.clickTarget = null; }
+});
+function endPointer(e) {
+  if (!joy.active || e.pointerId !== joy.id) return;
+  joy.active = false; joy.dx = 0; joy.dy = 0;
+  // A short tap (no drag) still walks to that point / swings up close.
+  if (!joy.moved && performance.now() - joy.t0 < 350 && state.mode === 'play') {
+    const cam = camera();
+    const wx = e.clientX + cam.x;
+    const wy = e.clientY + cam.y;
+    if (Math.hypot(wx - state.player.x, wy - state.player.y) < 70) swingSword();
+    else state.clickTarget = { x: wx, y: wy };
+  }
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
 
 function startGame() {
   state.mode = 'play';
@@ -128,14 +147,17 @@ function burst(x, y, color, n = 16) {
   }
 }
 
+let camX = null;
+let camY = null;
 function camera() {
   const p = state.player;
   const lookX = p.faceX * 60;
   const lookY = p.faceY * 40;
-  return {
-    x: Math.max(0, Math.min(WORLD.w - vw, p.x - vw / 2 + lookX)),
-    y: Math.max(0, Math.min(WORLD.h - vh, p.y - vh / 2 + lookY)),
-  };
+  const tx = Math.max(0, Math.min(WORLD.w - vw, p.x - vw / 2 + lookX));
+  const ty = Math.max(0, Math.min(WORLD.h - vh, p.y - vh / 2 + lookY));
+  if (camX === null || Math.hypot(tx - camX, ty - camY) > 900) { camX = tx; camY = ty; }
+  else { camX += (tx - camX) * 0.12; camY += (ty - camY) * 0.12; }
+  return { x: camX, y: camY };
 }
 
 function collides(x, y, r) {
@@ -311,24 +333,79 @@ function update(dt) {
     if (keys.has('d') || keys.has('arrowright')) ax += 1;
     if (keys.has('w') || keys.has('arrowup')) ay -= 1;
     if (keys.has('s') || keys.has('arrowdown')) ay += 1;
+    if (ax === 0 && ay === 0 && joy.active && joy.moved) {
+      const jd = Math.hypot(joy.dx, joy.dy);
+      if (jd > 14) { ax = joy.dx; ay = joy.dy; }
+    }
     if (ax === 0 && ay === 0 && state.clickTarget) {
       const dx = state.clickTarget.x - p.x;
       const dy = state.clickTarget.y - p.y;
       if (Math.hypot(dx, dy) < 18) state.clickTarget = null;
       else { ax = dx; ay = dy; }
     }
+    // Steer gently around obstacles ahead instead of bumping and sticking:
+    // probe a point in front; if blocked, rotate the wanted direction to
+    // whichever side is free, more rotation the closer the obstacle is.
+    if ((ax !== 0 || ay !== 0) && !state.riding) {
+      const dl = Math.hypot(ax, ay) || 1;
+      const ux = ax / dl;
+      const uy = ay / dl;
+      const r0 = 15;
+      for (const probe of [46, 34]) {
+        if (collides(p.x + ux * probe, p.y + uy * probe, r0)) {
+          for (const ang of [0.7, -0.7, 1.25, -1.25]) {
+            const ca = Math.cos(ang);
+            const sa = Math.sin(ang);
+            const rx = ux * ca - uy * sa;
+            const ry = ux * sa + uy * ca;
+            if (!collides(p.x + rx * probe, p.y + ry * probe, r0)) { ax = rx; ay = ry; break; }
+          }
+          break;
+        }
+      }
+    }
     const len = Math.hypot(ax, ay) || 1;
     const sprint = (keys.has('shift')) && p.stamina > 1 && !state.riding;
     const speed = state.riding ? 430 : sprint ? 330 : 215;
-    p.moving = ax !== 0 || ay !== 0;
+    // Ease velocity toward the wanted direction: no instant start/stop jerk.
+    const wantX = (ax / len) * speed * (ax !== 0 || ay !== 0 ? 1 : 0);
+    const wantY = (ay / len) * speed * (ax !== 0 || ay !== 0 ? 1 : 0);
+    const ease = 1 - Math.exp(-10 * dt);
+    p.vx += (wantX - p.vx) * ease;
+    p.vy += (wantY - p.vy) * ease;
+    if (Math.abs(p.vx) < 2) p.vx = 0;
+    if (Math.abs(p.vy) < 2) p.vy = 0;
+    p.moving = Math.hypot(p.vx, p.vy) > 12;
     if (p.moving) {
-      p.faceX = ax / len;
-      p.faceY = ay / len;
-      const nx = p.x + (ax / len) * speed * dt;
-      const ny = p.y + (ay / len) * speed * dt;
+      const vl = Math.hypot(p.vx, p.vy) || 1;
+      p.faceX = p.vx / vl;
+      p.faceY = p.vy / vl;
       const r = state.riding ? 30 : 15;
-      if (!collides(nx, p.y, r)) p.x = nx;
-      if (!collides(p.x, ny, r)) p.y = ny;
+      const stepX = p.vx * dt;
+      const stepY = p.vy * dt;
+      const ox = p.x;
+      const oy = p.y;
+      if (!collides(p.x + stepX, p.y + stepY, r)) { p.x += stepX; p.y += stepY; }
+      else if (!collides(p.x + stepX, p.y, r)) p.x += stepX;
+      else if (!collides(p.x, p.y + stepY, r)) p.y += stepY;
+      else {
+        // Slide tangentially around whatever is blocking instead of sticking.
+        const txv = -stepY;
+        const tyv = stepX;
+        if (!collides(p.x + txv, p.y + tyv, r)) { p.x += txv; p.y += tyv; }
+        else if (!collides(p.x - txv, p.y - tyv, r)) { p.x -= txv; p.y -= tyv; }
+      }
+      // Tap-to-walk got wedged on an obstacle: steer around, then give up cleanly.
+      if (state.clickTarget && Math.hypot(p.x - ox, p.y - oy) < speed * dt * 0.25) {
+        p.stuckT = (p.stuckT || 0) + dt;
+        if (p.stuckT > 0.5) {
+          const dx = state.clickTarget.x - p.x;
+          const dy = state.clickTarget.y - p.y;
+          const dl = Math.hypot(dx, dy) || 1;
+          state.clickTarget = { x: p.x - (dy / dl) * 190, y: p.y + (dx / dl) * 190 };
+          p.stuckT = -1.2;
+        }
+      } else p.stuckT = 0;
       if (sprint) p.stamina = Math.max(0, p.stamina - dt * 26);
       p.stepT -= dt;
       if (p.stepT <= 0) {
@@ -835,6 +912,41 @@ function drawWin() {
   ctx.textAlign = 'left';
 }
 
+// Circular touch joystick: press anywhere on the full screen and drag;
+// the ring appears under your finger, the knob follows it.
+function drawJoystick() {
+  const baseR = 56;
+  const knobR = 24;
+  let bx = 86;
+  let by = vh - 96;
+  let kx = bx;
+  let ky = by;
+  let alpha = 0.35;
+  if (joy.active) {
+    bx = joy.sx; by = joy.sy;
+    const d = Math.hypot(joy.dx, joy.dy);
+    const cl = Math.min(d, baseR - 6);
+    if (d > 0) { kx = bx + (joy.dx / d) * cl; ky = by + (joy.dy / d) * cl; }
+    alpha = 0.85;
+  }
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.arc(bx, by, baseR, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(13,21,38,0.45)';
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(kx, ky, knobR, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,230,160,0.9)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(90,60,20,0.6)';
+  ctx.stroke();
+  ctx.restore();
+}
+
 function frame(now) {
   const dt = Math.min(0.05, (now - (frame.last || now)) / 1000);
   frame.last = now;
@@ -844,6 +956,7 @@ function frame(now) {
   else if (state.mode === 'map') drawFullMap(ctx, state, vw, vh, questObjective());
   else {
     drawHUD();
+    if (state.mode === 'play') drawJoystick();
     if (state.mode === 'dialog') drawDialog();
     if (state.mode === 'win') drawWin();
   }

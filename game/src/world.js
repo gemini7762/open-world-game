@@ -70,22 +70,38 @@ export function scatterWorld(seed = 20261225) {
   const rnd = mulberry32(seed);
   const solids = [];
   const decals = [];
-  const push = (kind, x, y, r, extra = {}) => solids.push({ kind, x, y, r, s: 0.8 + rnd() * 0.55, hue: rnd(), ...extra });
+  // Wide size spread + a variant roll per solid, so no two trees match.
+  const push = (kind, x, y, r, extra = {}) => solids.push({
+    kind, x, y, r, s: 0.62 + rnd() * 0.72, hue: rnd(), v: rnd(), ...extra,
+  });
 
-  for (let i = 0; i < 1500; i++) {
+  // Sparser, clumped scatter with clearings: landmarks and roads stay
+  // readable, woods come in groves instead of an even green carpet.
+  for (let i = 0; i < 1250; i++) {
     const x = 60 + rnd() * (WORLD.w - 120);
     const y = 60 + rnd() * (WORLD.h - 120);
     const region = regionAt(x, y);
-    if (nearLandmark(x, y, 150) || nearRoad(x, y, 56)) continue;
+    if (nearLandmark(x, y, 235) || nearRoad(x, y, 82)) continue;
+    if (Math.hypot(x - 1180, y - 1420) < 310) continue; // village plaza stays open
+    // Grove noise: dense in some patches, open meadow in others.
+    const grove = 0.5 + 0.5 * Math.sin(x * 0.0031 + Math.sin(y * 0.0027) * 2.2)
+      * Math.cos(y * 0.0026 - Math.sin(x * 0.0021) * 1.8);
+    if (rnd() > 0.34 + grove * 0.78) continue;
+    if (solids.some((o) => Math.abs(o.x - x) < 58 && Math.abs(o.y - y) < 58
+      && Math.hypot(o.x - x, o.y - y) < 58)) continue;
     const roll = rnd();
-    if (region === 'pine' && roll < 0.82) push('pine', x, y, 15);
-    else if (region === 'meadow' && roll < 0.42) push('oak', x, y, 17);
-    else if (region === 'meadow' && roll < 0.55) push('bush', x, y, 12);
-    else if (region === 'snow' && roll < 0.5) push('snowpine', x, y, 15);
-    else if (region === 'desert' && roll < 0.34) push('cactus', x, y, 13);
-    else if (region === 'ember' && roll < 0.4) push('obsidian', x, y, 16);
-    else if (region === 'coast' && roll < 0.3) push('palm', x, y, 13);
-    else if (roll < 0.16) push('rock', x, y, 14);
+    if (region === 'pine' && roll < 0.6) push('pine', x, y, 15);
+    else if (region === 'pine' && roll < 0.72) push('oak', x, y, 17);
+    else if (region === 'meadow' && roll < 0.3) push('oak', x, y, 17);
+    else if (region === 'meadow' && roll < 0.38) push('birch', x, y, 13);
+    else if (region === 'meadow' && roll < 0.5) push('bush', x, y, 12);
+    else if (region === 'snow' && roll < 0.42) push('snowpine', x, y, 15);
+    else if (region === 'snow' && roll < 0.5) push('birch', x, y, 13);
+    else if (region === 'desert' && roll < 0.3) push('cactus', x, y, 13);
+    else if (region === 'ember' && roll < 0.38) push('obsidian', x, y, 16);
+    else if (region === 'coast' && roll < 0.24) push('palm', x, y, 13);
+    else if (region === 'coast' && roll < 0.32) push('oak', x, y, 17);
+    else if (roll < 0.14) push('rock', x, y, 14);
   }
   for (let i = 0; i < 2600; i++) {
     const x = rnd() * WORLD.w;

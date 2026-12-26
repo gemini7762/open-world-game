@@ -28,14 +28,23 @@ function shadow(ctx, x, y, rx, ry) {
 
 function pine(ctx, o, snowy) {
   const s = o.s;
+  ctx.save();
+  ctx.translate(o.x, o.y);
+  ctx.rotate(((o.v || 0.5) - 0.5) * 0.05);
+  ctx.translate(-o.x, -o.y);
   shadow(ctx, o.x, o.y + 4, 26 * s, 9 * s);
   ctx.fillStyle = '#6b4632';
   ctx.fillRect(o.x - 4 * s, o.y - 16 * s, 8 * s, 18 * s);
-  const greens = snowy ? ['#35704f', '#43845e', '#529a6e'] : ['#265c34', '#2f7442', '#3c8a50'];
+  const fam = Math.floor((o.hue || 0) * 3) % 3;
+  const greens = snowy
+    ? [['#35704f', '#43845e', '#529a6e'], ['#2c6355', '#387a66', '#479177'], ['#3d7a4a', '#4c9159', '#5fae6d']][fam]
+    : [['#265c34', '#2f7442', '#3c8a50'], ['#1f5c4a', '#27755c', '#338c6e'], ['#3a6b2a', '#4a8436', '#5c9c44']][fam];
   const lights = snowy ? ['#4c9169', '#5da87a', '#74bd8f'] : ['#38804c', '#45975c', '#55ad6a'];
+  const lean = ((o.v || 0.5) - 0.5) * 7 * s;
+  const tall = 0.85 + (o.v || 0.5) * 0.45;
   for (let i = 0; i < 3; i++) {
-    const w = (46 - i * 11) * s;
-    const top = o.y - (34 + i * 30) * s;
+    const w = (46 - i * 11) * s * (0.82 + (o.hue || 0) * 0.4);
+    const top = o.y - (34 + i * 30 * tall) * s;
     // Dark underside, then the lit face, then a sunlit left edge.
     ctx.fillStyle = 'rgba(16,44,26,0.55)';
     ctx.beginPath();
@@ -68,6 +77,7 @@ function pine(ctx, o, snowy) {
       ctx.fill();
     }
   }
+  ctx.restore();
 }
 
 function oak(ctx, o) {
@@ -80,23 +90,35 @@ function oak(ctx, o) {
   ctx.moveTo(o.x, o.y);
   ctx.quadraticCurveTo(o.x + 4 * s, o.y - 26 * s, o.x - 2 * s, o.y - 44 * s);
   ctx.stroke();
-  const blobs = [[0, -66, 34], [-26, -50, 25], [26, -52, 26], [0, -42, 27]];
+  const wob = 0.85 + (o.v || 0.5) * 0.4;
+  const blobs = [[0, -66, 34 * wob], [-26, -50, 25], [26, -52, 26 * (2 - wob)], [0, -42, 27]];
+  // Canopy families: mostly green, some autumn, cherry and golden trees
+  // so a wood never reads as one stamped sprite.
+  const fam = o.hue < 0.72 ? 0 : o.hue < 0.82 ? 1 : o.hue < 0.9 ? 2 : 3;
+  const shade = ['rgba(28,74,36,0.85)', 'rgba(122,58,24,0.85)', 'rgba(150,72,104,0.85)', 'rgba(140,104,26,0.85)'][fam];
+  const hi = ['#8fe07a', '#ffc46b', '#ffd3e2', '#ffe98a'][fam];
+  const mid = [
+    ['#459544', '#55b052', '#67c75e', '#4ea64c'],
+    ['#e07a35', '#ef8f3f', '#f5a94b', '#d96c2e'],
+    ['#f2a7c3', '#f7bcd2', '#f9cddc', '#ee97b6'],
+    ['#e9c94e', '#f2d86b', '#f7e58a', '#dfba3c'],
+  ][fam];
+  const deep = ['#35793c', '#b3541e', '#d67ba0', '#c39a26'][fam];
   // Deep shade under the canopy first.
-  ctx.fillStyle = 'rgba(28,74,36,0.85)';
+  ctx.fillStyle = shade;
   blobs.forEach(([dx, dy, r]) => {
     ctx.beginPath();
     ctx.arc(o.x + dx * s, o.y + (dy + 7) * s, r * s, 0, Math.PI * 2);
     ctx.fill();
   });
-  const greens = ['#459544', '#55b052', '#67c75e', '#4ea64c'];
   blobs.forEach(([dx, dy, r], i) => {
     const g = ctx.createRadialGradient(
       o.x + (dx - r * 0.35) * s, o.y + (dy - r * 0.4) * s, r * 0.15 * s,
       o.x + dx * s, o.y + dy * s, r * s,
     );
-    g.addColorStop(0, '#8fe07a');
-    g.addColorStop(0.55, greens[(i + Math.floor(o.hue * 4)) % 4]);
-    g.addColorStop(1, '#35793c');
+    g.addColorStop(0, hi);
+    g.addColorStop(0.55, mid[(i + Math.floor(o.hue * 4)) % 4]);
+    g.addColorStop(1, deep);
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(o.x + dx * s, o.y + dy * s, r * s, 0, Math.PI * 2);
@@ -110,7 +132,7 @@ function oak(ctx, o) {
     ctx.arc(o.x + Math.cos(a) * 24 * s - 8 * s, o.y - 66 * s + Math.sin(a) * 15 * s, 2.6 * s, 0, Math.PI * 2);
     ctx.fill();
   }
-  if (o.hue > 0.55) {
+  if (fam === 0 && o.v > 0.55) {
     ctx.fillStyle = '#e4572e';
     for (let i = 0; i < 6; i++) {
       const a = o.hue * 9 + i * 1.13;
@@ -437,6 +459,30 @@ function drawSolidInner(ctx, o, time) {
     case 'pine': pine(ctx, o, false); break;
     case 'snowpine': pine(ctx, o, true); break;
     case 'oak': oak(ctx, o); break;
+    case 'birch': {
+      shadow(ctx, o.x, o.y + 4, 22 * s, 8 * s);
+      ctx.strokeStyle = '#f0ead8';
+      ctx.lineWidth = 6 * s;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(o.x, o.y);
+      ctx.quadraticCurveTo(o.x + 3 * s, o.y - 34 * s, o.x - 2 * s, o.y - 62 * s);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(70,60,50,0.7)';
+      ctx.lineWidth = 2.4 * s;
+      for (let i = 0; i < 4; i++) {
+        const by = o.y - (12 + i * 13) * s;
+        ctx.beginPath(); ctx.moveTo(o.x - 3 * s, by); ctx.lineTo(o.x + 3 * s, by - 2 * s); ctx.stroke();
+      }
+      const leaf = o.hue < 0.5 ? ['#a8d86a', '#8fce62', '#c4e88a'] : ['#f2d86b', '#e9c94e', '#f7e58a'];
+      for (const [dx, dy, r] of [[0, -78, 24], [-18, -62, 17], [18, -64, 18], [0, -56, 16]]) {
+        const g = ctx.createRadialGradient(o.x + (dx - 6) * s, o.y + (dy - 6) * s, 3, o.x + dx * s, o.y + dy * s, r * s);
+        g.addColorStop(0, leaf[2]); g.addColorStop(0.6, leaf[0]); g.addColorStop(1, leaf[1]);
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(o.x + dx * s, o.y + dy * s, r * s, 0, Math.PI * 2); ctx.fill();
+      }
+      break;
+    }
     case 'palm': {
       shadow(ctx, o.x, o.y + 4, 26 * s, 8 * s);
       ctx.strokeStyle = '#9a6a42';
@@ -474,13 +520,13 @@ function drawSolidInner(ctx, o, time) {
     }
     case 'bush': {
       shadow(ctx, o.x, o.y + 3, 20 * s, 7 * s);
-      ctx.fillStyle = '#35793c';
+      ctx.fillStyle = ['#35793c', '#2f7d5c', '#4a8436'][Math.floor(o.hue * 3) % 3];
       for (const [dx, dy, r] of [[-12, -4, 14], [10, -6, 16], [0, -14, 15]]) {
         ctx.beginPath();
         ctx.arc(o.x + dx * s, o.y + dy * s, r * s, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.fillStyle = '#5cb85a';
+      ctx.fillStyle = ['#5cb85a', '#4cb08a', '#7cc24e'][Math.floor(o.hue * 3) % 3];
       for (const [dx, dy, r] of [[-12, -10, 13], [10, -12, 15], [0, -20, 14]]) {
         ctx.beginPath();
         ctx.arc(o.x + dx * s, o.y + dy * s, r * s, 0, Math.PI * 2);
@@ -667,6 +713,11 @@ export function drawPerson(ctx, p, time, opts = {}) {
   ctx.fillStyle = opts.color || '#2e86ab';
   roundRect(ctx, p.x - 12, p.y - 28 - bob, 24, 32, 9);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(20,26,44,0.55)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#ffd166';
+  ctx.fillRect(p.x - 12, p.y - 28 - bob, 24, 3.5);
   ctx.fillStyle = 'rgba(255,255,255,0.25)';
   roundRect(ctx, p.x - 12, p.y - 28 - bob, 10, 32, 9);
   ctx.fill();
@@ -689,6 +740,9 @@ export function drawPerson(ctx, p, time, opts = {}) {
   ctx.beginPath();
   ctx.arc(p.x, p.y - 40 - bob, 12.5, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(90,55,30,0.45)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
   ctx.fillStyle = opts.hair || '#5b3a29';
   ctx.beginPath();
   ctx.arc(p.x, p.y - 44 - bob, 12.5, Math.PI * 0.95, Math.PI * 2.05);
@@ -847,6 +901,9 @@ export function drawSlime(ctx, s, time) {
   ctx.quadraticCurveTo(s.x, s.y + 16, s.x - 21 * squash, s.y + 10);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = 'rgba(16,34,30,0.5)';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
   // Dark jelly rim along the base grounds the body.
   ctx.strokeStyle = 'rgba(18,34,28,0.35)';
   ctx.lineWidth = 2.4;
@@ -1083,7 +1140,7 @@ export function drawFullMap(ctx, state, vw, vh, target) {
   ctx.fillStyle = '#fff3d6';
   ctx.font = 'bold 34px Georgia, system-ui, serif';
   ctx.textAlign = 'center';
-  ctx.fillText('✦ Emberfall Vale ✦', vw / 2, y - 26);
+  ctx.fillText('✦ Emberfall Vale — 6 Regions · 8 Landmarks ✦', vw / 2, y - 26);
   ctx.save();
   roundRect(ctx, x, y, w, h, 16);
   ctx.clip();
@@ -1207,7 +1264,7 @@ export function drawFullMap(ctx, state, vw, vh, target) {
   ctx.fillStyle = '#ffe9a8';
   ctx.font = '600 17px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('★  ⚔  ▣  👑    ✕', vw / 2, y + h + 34);
+  ctx.fillText('★ Crystal   ⚔ Skill   ▣ Chest   👑 Lv.10 Boss   ✕ Close', vw / 2, y + h + 34);
 }
 
 export { regionAt };

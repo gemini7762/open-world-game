@@ -54,12 +54,13 @@ export function paintTerrain() {
   ctx.fillRect(0, 0, WORLD.w, WORLD.h);
 
   // Region washes, laid as overlapping soft blobs so borders feel organic.
+  // Each region gets its own unmistakable ground colour.
   const washes = [
-    ['pine', '#4e8f4a'], ['snow', '#eef6fb'], ['desert', '#f0d08a'],
-    ['ember', '#8a5a44'], ['coast', '#f4e3ac'],
+    ['pine', '#3e7d52'], ['snow', '#e8f2fa'], ['desert', '#f2c96b'],
+    ['ember', '#7c4634'], ['coast', '#f6df9e'], ['meadow', '#93d668'],
   ];
   for (const [region, color] of washes) {
-    for (let i = 0; i < 340; i++) {
+    for (let i = 0; i < 420; i++) {
       const x = rnd() * WORLD.w;
       const y = rnd() * WORLD.h;
       if (regionAt(x, y) !== region) continue;

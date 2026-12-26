@@ -1,6 +1,7 @@
-// Emberfall Vale — main loop, input, movement, combat, quests and screens.
-// You are the vale courier: cross six regions on foot or by horse cart,
-// deliver parcels, gather star crystals and relight the four beacons.
+// Emberfall Vale — 6 Regions · 8 Landmarks · 5 Quests.
+// Tower-defense courier: cross six regions on foot or by horse cart,
+// deliver parcels, gather star crystals, relight four beacons — and
+// raise arrow towers so Lv.1-10 monsters never reach Mira.
 
 import { WORLD, LANDMARKS, NPCS, CRYSTALS, BEACONS, REGION_NAMES, regionAt, scatterWorld, mulberry32 } from './world.js';
 import { paintTerrain, isWater } from './terrain.js';
@@ -57,7 +58,7 @@ const state = {
   discovered: new Set(['village']),
   kills: 0,
   orbitAngle: 0,
-  orbitLevel: 0, // 0 = not learned yet; each level adds one orbiting blade
+  orbitLevel: 1, // the courier starts with one orbiting blade; levels add more
   swiftLevel: 0,
   skills: [
     { type: 'orbit', x: 1300, y: 1520 }, { type: 'orbit', x: 760, y: 1320 },
@@ -67,7 +68,7 @@ const state = {
     { type: 'heart', x: 620, y: 1560 }, { type: 'heart', x: 2860, y: 980 },
   ].map((s) => ({ ...s, taken: false, seed: Math.random() * 9 })),
   chestsOpened: 0,
-  wood: 0,
+  wood: 8, // starter timber: one chest + one tree from the first tower
   treesFelled: 0,
   fallingTrees: [],
   logs: [],
@@ -93,6 +94,8 @@ const state = {
   muted: false,
   startedAt: 0,
   playT: 0, // seconds since play began; paces the monster march
+  waveWarned: false,
+  waveSpawned: false,
   centerHp: 100,
   centerMaxHp: 100,
   centerHurtT: 0,
@@ -195,12 +198,28 @@ canvas.addEventListener('pointercancel', endPointer);
 function startGame() {
   state.mode = 'play';
   state.startedAt = performance.now();
-  showBanner('Ember Meadows', '★ Mira');
+  // One clear job in the first seconds: defend Mira, build, deliver.
+  showBanner('⚔ DEFEND MIRA!', '🏹 Chop wood → build towers · 📦 Deliver parcels', 5600);
+  burst(state.player.x, state.player.y - 40, '#9be7ff', 30, { glow: true });
+  ring(state.player.x, state.player.y + 10, 'rgba(155,231,255,0.8)', 110, 0.55, 6);
   sfx.quest();
 }
 
-function showBanner(title, sub) {
-  state.banner = { title, sub, born: state.time, until: state.time + 3400 };
+function showBanner(title, sub, ms = 3400) {
+  state.banner = { title, sub, born: state.time, until: state.time + ms };
+}
+
+// Wave 1: a warned, visible first assault so the tower loop clicks fast.
+function spawnFirstWave() {
+  const spots = [[1180, 560], [560, 1050], [1850, 1120], [900, 2050], [1620, 1980]];
+  spots.forEach(([x, y], i) => {
+    const level = 1 + (i % 2);
+    const hp = 1 + Math.ceil(level * 0.9);
+    state.slimes.push({
+      x, y, homeX: x, homeY: y, hp, maxHp: hp, level, seed: i * 1.7,
+      color: slimeColors[i % 4], flash: 0, hopT: 0, orbitCd: 0, marchNow: true,
+    });
+  });
 }
 
 function floater(x, y, text, color = '#ffe66d', size = 19) {
@@ -453,7 +472,7 @@ function damageSlime(s, kx, ky, dmg = 1) {
   } else sfx.hit(dmg);
 }
 
-const TREE_KINDS = new Set(['pine', 'snowpine', 'oak', 'palm', 'bush', 'cactus']);
+const TREE_KINDS = new Set(['pine', 'snowpine', 'oak', 'birch', 'palm', 'bush', 'cactus']);
 function damageTree(o, kx, ky) {
   if (o.dead || (o.chopCd || 0) > state.time) return;
   o.chopCd = state.time + 420;
@@ -743,6 +762,17 @@ function update(dt) {
   }
   if (state.mode === 'play') {
     state.playT += dt;
+    if (!state.waveWarned && state.playT > 16) {
+      state.waveWarned = true;
+      showBanner('⚠ MONSTERS INCOMING!', '🏹 First tower: 20 wood — chop fast!', 4600);
+      ring(CENTER.x, CENTER.y + 10, 'rgba(255,93,93,0.85)', 150, 0.7, 7);
+      sfx.hurt();
+    }
+    if (!state.waveSpawned && state.playT > 27) {
+      state.waveSpawned = true;
+      spawnFirstWave();
+      floater(CENTER.x, CENTER.y - 120, '👾 Wave 1!', '#ff9d7a', 24);
+    }
     state.centerHurtT = Math.max(0, state.centerHurtT - dt);
     if (state.playT - state.centerLastHurt > 8 && state.centerHp > 0) {
       state.centerHp = Math.min(state.centerMaxHp, state.centerHp + dt * 1.4);
@@ -942,7 +972,7 @@ function update(dt) {
       const distCenter = Math.hypot(CENTER.x - s.x, CENTER.y - s.y);
       const chasePlayer = dist < (s.boss ? 460 : 340);
       const marchAt = 30 + ((s.level || 1) - 1) * 22;
-      const marchCenter = !chasePlayer && state.playT > marchAt && distCenter < 1750;
+      const marchCenter = !chasePlayer && (s.marchNow || state.playT > marchAt) && distCenter < 1750;
       if (marchCenter && distCenter < 72 && state.centerHp > 0) {
         // At the post office: bite Mira.
         if (s.npcCd <= 0) {
@@ -1962,58 +1992,72 @@ function drawHUD() {
   const p = state.player;
   const q = currentQuest();
   const target = questObjective();
-  // Hearts, shards, stamina — icons and numbers only.
-  panel(ctx, 16, 14, 252, 128);
-  ctx.font = '22px system-ui, sans-serif';
+  // Labelled HUD: every icon carries a short English word.
+  const panelW = Math.min(304, vw - 32);
+  panel(ctx, 16, 14, panelW, 132);
   ctx.textAlign = 'left';
+  ctx.font = '20px system-ui, sans-serif';
   for (let i = 0; i < p.maxHearts; i++) {
     ctx.fillStyle = i < p.hearts ? '#ff5d73' : 'rgba(255,255,255,0.25)';
-    ctx.fillText('♥', 28 + i * 27, 46);
+    ctx.fillText('♥', 28 + i * 25, 44);
   }
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.font = 'bold 11px system-ui, sans-serif';
+  ctx.fillText('HP', 28 + p.maxHearts * 25 + 2, 44);
   ctx.fillStyle = '#ffe66d';
-  ctx.font = 'bold 19px system-ui, sans-serif';
-  ctx.fillText(`✦ ${state.shardsGot}`, 186, 46);
+  ctx.font = 'bold 15px system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(`✦ Shards ${state.shardsGot}/${state.shards.length}`, 16 + panelW - 14, 44);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.font = 'bold 11px system-ui, sans-serif';
+  ctx.fillText('RUN', 28, 70);
   ctx.fillStyle = 'rgba(255,255,255,0.22)';
-  roundRect(ctx, 28, 58, 180, 10, 5);
+  roundRect(ctx, 62, 60, panelW - 92, 10, 5);
   ctx.fill();
   ctx.fillStyle = '#7bd88a';
-  roundRect(ctx, 28, 58, 180 * (p.stamina / 100), 10, 5);
+  roundRect(ctx, 62, 60, (panelW - 92) * (p.stamina / 100), 10, 5);
   ctx.fill();
-  ctx.font = 'bold 15px system-ui, sans-serif';
+  ctx.font = 'bold 13px system-ui, sans-serif';
   ctx.fillStyle = '#9be7ff';
-  const towersBuilt = state.towers.filter((tw) => tw.built).length;
-  ctx.fillText(state.orbitLevel > 0 ? `⚔ Lv.${state.orbitLevel} ×${state.orbitLevel}` : '⚔ —', 28, 94);
+  ctx.fillText(`⚔ Sword Lv.${state.orbitLevel}`, 26, 96);
   ctx.fillStyle = '#ffd9a8';
-  ctx.fillText(`🪵 ${state.wood}`, 128, 94);
+  ctx.fillText(`🪵 Wood ${state.wood}`, 124, 96);
   ctx.fillStyle = '#cfe8ff';
-  const towerLvSum = state.towers.reduce((a, tw) => a + (tw.level || 0), 0);
-  ctx.fillText(towersBuilt ? `🏹 ${towersBuilt}/${state.towers.length} ★${towerLvSum}` : `🏹 0/${state.towers.length}`, 188, 94);
-  // Centre NPC health: icon + bar + number.
-  ctx.font = 'bold 14px system-ui, sans-serif';
+  const towersBuilt = state.towers.filter((tw) => tw.built).length;
+  ctx.fillText(`🏹 Towers ${towersBuilt}/${state.towers.length}`, 212, 96);
+  // Mira's health, named so the stakes are never a mystery.
+  ctx.font = 'bold 13.5px system-ui, sans-serif';
   ctx.fillStyle = '#ff8fab';
-  ctx.fillText('🏠', 28, 117);
+  ctx.fillText('♥ Mira', 28, 122);
   ctx.fillStyle = 'rgba(255,255,255,0.22)';
-  roundRect(ctx, 54, 106, 150, 10, 5);
+  roundRect(ctx, 92, 112, panelW - 156, 10, 5);
   ctx.fill();
   ctx.fillStyle = state.centerHp > 35 ? '#ff8fab' : '#ff5d5d';
-  roundRect(ctx, 54, 106, 150 * Math.max(0, state.centerHp / state.centerMaxHp), 10, 5);
+  roundRect(ctx, 92, 112, (panelW - 156) * Math.max(0, state.centerHp / state.centerMaxHp), 10, 5);
   ctx.fill();
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(`${Math.ceil(Math.max(0, state.centerHp))}`, 212, 117);
-
+  ctx.fillText(`${Math.ceil(Math.max(0, state.centerHp))}`, 16 + panelW - 52, 122);
 
   if (q) {
-    const narrow = vw < 700;
-    const w = narrow ? 252 : 300;
+    const narrow = vw < 760;
+    const w = narrow ? Math.min(304, vw - 32) : 316;
     const qx = narrow ? 16 : vw - w - 16;
-    const qy = narrow ? 150 : 14;
-    panel(ctx, qx, qy, w, 66);
+    const qy = narrow ? 154 : 14;
+    panel(ctx, qx, qy, w, 82);
     ctx.fillStyle = '#ffe66d';
     ctx.font = 'bold 12.5px system-ui, sans-serif';
     ctx.fillText(`✦ Quest ${state.questIndex + 1}/5`, qx + 18, qy + 24);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 18px system-ui, sans-serif';
+    ctx.font = 'bold 19px system-ui, sans-serif';
     ctx.fillText(q.title, qx + 18, qy + 50);
+    ctx.fillStyle = '#cfe8ff';
+    ctx.font = '600 13.5px system-ui, sans-serif';
+    const giver = NPCS.find((n) => n.id === q.giver);
+    const objective = state.questStage === 'talk'
+      ? `★ Talk to ${giver ? giver.name : ''}`
+      : `★ Go: ${target ? target.label : q.brief}`;
+    ctx.fillText(objective, qx + 18, qy + 72);
     if (target) {
       const dist = Math.round(Math.hypot(target.x - p.x, target.y - p.y) / 10);
       ctx.fillStyle = '#ffe66d';
@@ -2024,29 +2068,39 @@ function drawHUD() {
     }
   }
 
-  // Minimap bottom-right, controls bottom-left (hidden under dialog/map).
   if (state.mode === 'play' || state.mode === 'win') {
     drawMinimap(ctx, state, vw - 216, vh - 176, 200, target);
     drawObjectiveArrow(target);
   }
 
-  // Region / quest banner.
+  // Region / quest / wave banner on a dark pill, readable over any ground.
   if (state.banner && state.time < state.banner.until) {
     const remain = state.banner.until - state.time;
     const age = state.time - (state.banner.born || 0);
     ctx.globalAlpha = Math.min(1, remain / 600, age / 250 + 0.35);
     ctx.textAlign = 'center';
+    const titleSize = Math.max(24, Math.min(40, vw / 22));
+    ctx.font = `bold ${titleSize}px Georgia, system-ui, serif`;
+    const titleW = ctx.measureText(state.banner.title).width;
+    ctx.font = '600 15.5px system-ui, sans-serif';
+    const subW = state.banner.sub ? ctx.measureText(state.banner.sub).width : 0;
+    ctx.font = `bold ${titleSize}px Georgia, system-ui, serif`;
+    const tw2 = Math.max(titleW, subW) + 64;
+    const bw = Math.min(vw - 24, tw2);
+    const by = vw < 760 ? 246 : 62;
+    panel(ctx, vw / 2 - bw / 2, by, bw, state.banner.sub ? 84 : 62, 0.72);
     ctx.fillStyle = '#fff3d6';
-    ctx.font = 'bold 40px Georgia, system-ui, serif';
-    ctx.strokeStyle = 'rgba(10,16,30,0.65)';
-    ctx.lineWidth = 6;
-    ctx.strokeText(state.banner.title, vw / 2, 96);
-    ctx.fillText(state.banner.title, vw / 2, 96);
+    ctx.fillText(state.banner.title, vw / 2, by + titleSize + 8);
     if (state.banner.sub) {
-      ctx.font = '600 17px system-ui, sans-serif';
+      let subSize = 15.5;
+      ctx.font = `600 ${subSize}px system-ui, sans-serif`;
+      const subW2 = ctx.measureText(state.banner.sub).width;
+      if (subW2 > bw - 36) {
+        subSize = Math.max(11, subSize * (bw - 36) / subW2);
+        ctx.font = `600 ${subSize}px system-ui, sans-serif`;
+      }
       ctx.fillStyle = '#ffe9a8';
-      ctx.strokeText(state.banner.sub, vw / 2, 124);
-      ctx.fillText(state.banner.sub, vw / 2, 124);
+      ctx.fillText(state.banner.sub, vw / 2, by + titleSize + 36);
     }
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
@@ -2070,43 +2124,153 @@ function wrapText(text, x, y, maxWidth, lineHeight, maxLines) {
 }
 
 function drawTitle() {
+  // Golden hour wash: indigo crown, amber horizon, low sun.
   const grad = ctx.createLinearGradient(0, 0, 0, vh);
-  grad.addColorStop(0, 'rgba(13,21,38,0.42)');
-  grad.addColorStop(0.55, 'rgba(13,21,38,0.08)');
-  grad.addColorStop(1, 'rgba(13,21,38,0.62)');
+  grad.addColorStop(0, 'rgba(24,28,66,0.55)');
+  grad.addColorStop(0.42, 'rgba(120,52,66,0.18)');
+  grad.addColorStop(0.72, 'rgba(255,140,60,0.12)');
+  grad.addColorStop(1, 'rgba(20,16,40,0.66)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, vw, vh);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffe66d';
-  ctx.font = 'bold 19px system-ui, sans-serif';
-  ctx.fillText('✦  O P E N   W O R L D  ✦', vw / 2, vh * 0.16);
-  ctx.font = 'bold 72px Georgia, system-ui, serif';
-  ctx.strokeStyle = 'rgba(10,16,30,0.75)';
-  ctx.lineWidth = 10;
-  ctx.strokeText('Emberfall Vale', vw / 2, vh * 0.16 + 96);
-  const titleGrad = ctx.createLinearGradient(0, vh * 0.16, 0, vh * 0.16 + 100);
-  titleGrad.addColorStop(0, '#fff3d6');
-  titleGrad.addColorStop(1, '#ffb454');
-  ctx.fillStyle = titleGrad;
-  ctx.fillText('Emberfall Vale', vw / 2, vh * 0.16 + 96);
-  ctx.font = '600 21px Georgia, system-ui, serif';
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = 'rgba(10,16,30,0.7)';
-  ctx.lineWidth = 5;
-  const sub = '📦 · 🔥 · ⚔';
-  const sub2 = '';
-  ctx.strokeText(sub, vw / 2, vh * 0.16 + 140);
-  ctx.fillText(sub, vw / 2, vh * 0.16 + 140);
-  ctx.strokeText(sub2, vw / 2, vh * 0.16 + 170);
-  ctx.fillText(sub2, vw / 2, vh * 0.16 + 170);
+  const sunX = vw * 0.87;
+  const sunY = vh * 0.24;
+  const sun = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, vh * 0.62);
+  sun.addColorStop(0, 'rgba(255,236,180,0.95)');
+  sun.addColorStop(0.14, 'rgba(255,196,110,0.55)');
+  sun.addColorStop(1, 'rgba(255,150,70,0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(0, 0, vw, vh);
+  ctx.fillStyle = '#fff0c4';
+  ctx.beginPath(); ctx.arc(sunX, sunY, Math.min(34, vh * 0.05), 0, Math.PI * 2); ctx.fill();
+  // Birds drifting across the dusk.
+  ctx.strokeStyle = 'rgba(30,26,54,0.8)';
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 7; i++) {
+    const bx = ((i * 263 + state.time * 0.014) % (vw + 160)) - 80;
+    const by2 = vh * 0.1 + (i % 3) * 26 + Math.sin(state.time * 0.004 + i * 2) * 5;
+    const flap = Math.sin(state.time * 0.012 + i * 1.7) * 4;
+    ctx.beginPath();
+    ctx.moveTo(bx - 11, by2 + flap);
+    ctx.quadraticCurveTo(bx - 4, by2 - 5, bx, by2);
+    ctx.quadraticCurveTo(bx + 4, by2 - 5, bx + 11, by2 + flap);
+    ctx.stroke();
+  }
+  // Parallax silhouette ranges framing the village: far peaks, near pines,
+  // a lighthouse left and a castle right — the whole vale in one frame.
+  const ridge = (base, amp, color, seed) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, vh);
+    for (let x = 0; x <= vw; x += 24) {
+      const y = base - Math.abs(Math.sin(x * 0.004 + seed)) * amp
+        - Math.abs(Math.sin(x * 0.011 + seed * 2)) * amp * 0.45;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(vw, vh);
+    ctx.closePath();
+    ctx.fill();
+  };
+  ridge(vh * 0.99, vh * 0.16, 'rgba(52,44,92,0.5)', 1.3);
+  ridge(vh * 1.02, vh * 0.1, 'rgba(30,28,62,0.72)', 4.1);
+  ctx.fillStyle = 'rgba(18,18,44,0.92)';
+  // Lighthouse silhouette, beam sweeping.
+  const lx = vw * 0.07;
+  const ly = vh * 0.985;
+  ctx.beginPath();
+  ctx.moveTo(lx - 17, ly); ctx.lineTo(lx - 9, ly - vh * 0.21);
+  ctx.lineTo(lx + 9, ly - vh * 0.21); ctx.lineTo(lx + 17, ly);
+  ctx.closePath(); ctx.fill();
+  ctx.fillRect(lx - 13, ly - vh * 0.245, 26, vh * 0.04);
+  ctx.beginPath();
+  ctx.moveTo(lx - 16, ly - vh * 0.245); ctx.lineTo(lx, ly - vh * 0.285);
+  ctx.lineTo(lx + 16, ly - vh * 0.245); ctx.closePath(); ctx.fill();
+  const beamA = Math.sin(state.time * 0.0006) * 0.5 - 0.35;
+  const beam = ctx.createLinearGradient(lx, ly - vh * 0.225, lx + Math.cos(beamA) * vw * 0.34, ly - vh * 0.225 + Math.sin(beamA) * vw * 0.34);
+  beam.addColorStop(0, 'rgba(255,240,190,0.4)');
+  beam.addColorStop(1, 'rgba(255,240,190,0)');
+  ctx.fillStyle = beam;
+  ctx.beginPath();
+  ctx.moveTo(lx, ly - vh * 0.225);
+  ctx.lineTo(lx + Math.cos(beamA - 0.09) * vw * 0.34, ly - vh * 0.225 + Math.sin(beamA - 0.09) * vw * 0.34);
+  ctx.lineTo(lx + Math.cos(beamA + 0.09) * vw * 0.34, ly - vh * 0.225 + Math.sin(beamA + 0.09) * vw * 0.34);
+  ctx.closePath(); ctx.fill();
+  // Castle silhouette right, pine fringe along the bottom.
+  ctx.fillStyle = 'rgba(18,18,44,0.92)';
+  const cx2 = vw * 0.93;
+  ctx.fillRect(cx2 - 44, ly - vh * 0.13, 88, vh * 0.13);
+  for (const dx of [-52, 34]) {
+    ctx.fillRect(cx2 + dx, ly - vh * 0.19, 26, vh * 0.19);
+    ctx.beginPath();
+    ctx.moveTo(cx2 + dx - 5, ly - vh * 0.19);
+    ctx.lineTo(cx2 + dx + 13, ly - vh * 0.255);
+    ctx.lineTo(cx2 + dx + 31, ly - vh * 0.19);
+    ctx.closePath(); ctx.fill();
+  }
+  for (let i = 0; i < 26; i++) {
+    const px3 = (i / 25) * vw + Math.sin(i * 7.3) * 14;
+    const ph = vh * (0.05 + ((i * 37) % 10) / 10 * 0.055);
+    const pw = ph * 0.42;
+    ctx.beginPath();
+    ctx.moveTo(px3 - pw / 2, vh);
+    ctx.lineTo(px3, vh - ph);
+    ctx.lineTo(px3 + pw / 2, vh);
+    ctx.closePath(); ctx.fill();
+  }
 
-  const pulse = 1 + Math.sin(state.time * 0.005) * 0.12;
+  ctx.textAlign = 'center';
+  const titleSize = Math.max(38, Math.min(92, vw / 11.5));
+  const ty = vh * 0.13;
+  ctx.fillStyle = '#ffe9a8';
+  ctx.font = `bold ${Math.max(13, Math.min(19, vw / 58))}px system-ui, sans-serif`;
+  ctx.strokeStyle = 'rgba(16,14,40,0.8)';
+  ctx.lineWidth = 4;
+  const kicker = '✦ TOWER-DEFENSE COURIER · OPEN WORLD ✦';
+  ctx.strokeText(kicker, vw / 2, ty);
+  ctx.fillText(kicker, vw / 2, ty);
+  ctx.font = `bold ${titleSize}px Georgia, system-ui, serif`;
+  ctx.lineWidth = Math.max(7, titleSize / 8);
+  ctx.strokeStyle = 'rgba(26,16,44,0.85)';
+  ctx.strokeText('Emberfall Vale', vw / 2, ty + titleSize * 1.12);
+  const titleGrad = ctx.createLinearGradient(0, ty, 0, ty + titleSize * 1.2);
+  titleGrad.addColorStop(0, '#fff7dd');
+  titleGrad.addColorStop(0.55, '#ffd98a');
+  titleGrad.addColorStop(1, '#ff9a4d');
+  ctx.fillStyle = titleGrad;
+  ctx.fillText('Emberfall Vale', vw / 2, ty + titleSize * 1.12);
+  // The numbers are the pitch — and every one is true in game.
+  const sub1 = '6 REGIONS · 8 LANDMARKS · 5 QUESTS';
+  const sub2 = '4 Arrow Towers · Lv.1–10 Monsters · 8 Chests';
+  const subSize = Math.max(15, Math.min(26, vw / 40));
+  ctx.font = `bold ${subSize}px system-ui, sans-serif`;
+  const pillW = Math.min(vw - 32, ctx.measureText(sub1).width + 56);
+  const pillY = ty + titleSize * 1.12 + 20;
+  panel(ctx, vw / 2 - pillW / 2, pillY, pillW, subSize + 26, 0.78);
   ctx.fillStyle = '#ffe66d';
-  ctx.font = `bold ${Math.round(54 * pulse)}px system-ui, sans-serif`;
-  ctx.strokeStyle = 'rgba(10,16,30,0.7)';
-  ctx.lineWidth = 7;
-  ctx.strokeText('▶', vw / 2, vh - 84);
-  ctx.fillText('▶', vw / 2, vh - 84);
+  ctx.fillText(sub1, vw / 2, pillY + subSize + 9);
+  ctx.font = `600 ${Math.max(13, subSize * 0.72)}px system-ui, sans-serif`;
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = 'rgba(16,14,40,0.85)';
+  ctx.lineWidth = 4;
+  ctx.strokeText(sub2, vw / 2, pillY + subSize + 42);
+  ctx.fillText(sub2, vw / 2, pillY + subSize + 42);
+
+  const pulse = 1 + Math.sin(state.time * 0.005) * 0.1;
+  const playY = vh - Math.max(64, vh * 0.13);
+  ctx.fillStyle = 'rgba(16,24,40,0.72)';
+  ctx.beginPath(); ctx.arc(vw / 2, playY - 16, 40 * pulse, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#ffe66d';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = '#ffe66d';
+  ctx.font = `bold ${Math.round(44 * pulse)}px system-ui, sans-serif`;
+  ctx.fillText('▶', vw / 2 + 4, playY);
+  ctx.font = 'bold 15px system-ui, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = 'rgba(16,14,40,0.85)';
+  ctx.lineWidth = 4;
+  ctx.strokeText('PLAY', vw / 2, playY + 42);
+  ctx.fillText('PLAY', vw / 2, playY + 42);
   ctx.textAlign = 'left';
 }
 
@@ -2243,72 +2407,87 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// Screenshot staging: ?shot=cover|ride|quest|map poses the game so the
-// entry screenshots are real renders of exactly what a player sees.
+// Screenshot staging: ?shot=cover|coast|towers|map poses the game so the
+// entry screenshots are real renders of exactly what a player sees —
+// sunset title, coast ride, tower battle and the full map.
 function stageShot(name) {
   const p = state.player;
   state.weather = 'clear';
   state.weatherT = 9999;
+  state.waveWarned = true;
+  state.waveSpawned = true;
+  const poseSlimes = (spots) => {
+    spots.forEach(([x, y, level], i) => {
+      const sl = state.slimes[i];
+      if (!sl) return;
+      sl.x = x; sl.y = y; sl.homeX = x; sl.homeY = y;
+      sl.level = level;
+      sl.maxHp = 1 + Math.ceil(level * 0.9);
+      sl.hp = sl.maxHp;
+      sl.color = level >= 8 ? '#e4572e' : level >= 5 ? '#c39bff' : slimeColors[i % 4];
+    });
+  };
   if (name === 'cover') {
     state.orbitLevel = 3;
     state.mode = 'title';
-    p.x = 1180; p.y = 1500; p.faceX = 1;
-    state.cart.x = 1290; state.cart.y = 1500;
-    state.dayT = 0.3;
+    p.x = 1120; p.y = 1490; p.faceX = 1;
+    state.cart.x = 1250; state.cart.y = 1490;
+    state.dayT = 0.6; // golden hour
     state.wood = 46;
-    // Showcase the tower ladder around the village: Lv.1 / Lv.2 / Lv.3.
-    state.towers[1].built = true; state.towers[1].level = 1;
     state.towers[2].built = true; state.towers[2].level = 3;
     state.towers[3].built = true; state.towers[3].level = 2;
-  } else if (name === 'ride') {
-    state.orbitLevel = 4;
-    state.mode = 'play';
-    state.questIndex = 2;
-    state.questStage = 'do';
-    state.beacons[0].lit = true;
-    state.riding = true;
-    p.x = 1700; p.y = 905; p.faceX = 1; p.faceY = -0.4; p.moving = true;
-    state.cart.x = p.x; state.cart.y = p.y + 6; state.cart.faceX = 1; state.cart.moving = true;
-    state.dayT = 0.58;
-    state.discovered.add('castle');
-    state.discovered.add('windmill');
-  } else if (name === 'quest') {
+    poseSlimes([[760, 1420, 3], [1620, 1380, 5]]);
+  } else if (name === 'coast') {
+    // Riding the shore road into Gull Lighthouse at sunset.
     state.orbitLevel = 2;
-    state.wood = 31;
-    state.towers[2].built = true; state.towers[2].level = 2;
-    state.towers[3].built = true; state.towers[3].level = 3;
-    state.mode = 'dialog';
+    state.mode = 'play';
     state.questIndex = 0;
-    state.questStage = 'talk';
-    p.x = 1110; p.y = 1406; p.faceX = 1;
-    state.cart.x = 1265; state.cart.y = 1420;
-    state.dayT = 0.34;
-    state.dialog = {
-      npc: NPCS[0],
-      lines: QUESTS[0].dialog,
-      index: 0,
-      then: 'accept',
-    };
+    state.questStage = 'do';
+    state.riding = true;
+    p.x = 700; p.y = 1680; p.faceX = -1; p.faceY = 0.35; p.moving = true;
+    state.cart.x = p.x; state.cart.y = p.y + 6; state.cart.faceX = -1; state.cart.moving = true;
+    state.dayT = 0.6;
+    state.wood = 24;
+    state.shardsGot = 4;
+    state.discovered.add('lighthouse');
+    state.discovered.add('harbor');
+    state.region = 'coast';
+    poseSlimes([[900, 1620, 2], [980, 1880, 3], [760, 1980, 2]]);
+  } else if (name === 'towers') {
+    // The tower-defense heart: four towers firing on a monster wave.
+    state.orbitLevel = 3;
+    state.mode = 'play';
+    state.playT = 90;
+    state.questIndex = 0;
+    state.questStage = 'do';
+    p.x = 1180; p.y = 1410; p.faceX = 1; p.faceY = -0.3;
+    state.cart.x = 1290; state.cart.y = 1500;
+    state.dayT = 0.56;
+    state.wood = 38;
+    state.shardsGot = 7;
+    state.towers.forEach((tw, i) => {
+      tw.built = true;
+      tw.level = [2, 3, 3, 2][i];
+      tw.cd = i * 0.09;
+    });
+    poseSlimes([
+      [1180, 1010, 4], [900, 1120, 3], [1480, 1100, 5], [700, 1380, 3],
+      [1680, 1400, 6], [880, 1780, 4], [1500, 1800, 5], [1180, 1900, 3],
+      [1020, 1240, 2], [1360, 1260, 3],
+    ]);
+    // Tough wave so the shot catches arrows mid-flight, not empty ground.
+    for (let i = 0; i < 10; i++) { state.slimes[i].hp *= 7; state.slimes[i].maxHp = state.slimes[i].hp; }
+    showBanner('👾 Monster Wave!', '🏹 Towers firing — defend Mira!', 60000);
   } else if (name === 'map') {
     state.mode = 'map';
     state.questIndex = 1;
     state.questStage = 'do';
     state.crystals[0].taken = true;
-    p.x = 1620; p.y = 1080;
+    p.x = 1180; p.y = 1420;
     state.dayT = 0.36;
+    for (const id of ['harbor', 'windmill', 'lighthouse']) state.discovered.add(id);
   }
-  // Pose a few slimes near the courier so screenshots show the orbit sword at work.
-  if (name === 'cover' || name === 'ride') {
-    const spots = [[150, 60], [-170, 30], [90, -120]];
-    spots.forEach(([dx, dy], i) => {
-      if (state.slimes[i]) {
-        state.slimes[i].x = p.x + dx;
-        state.slimes[i].y = p.y + dy;
-        state.slimes[i].level = 3 + i * 2;
-      }
-    });
-  }
-  state.banner && (state.banner.until = state.time + 60000);
+  state.banner && name !== 'towers' && (state.banner.until = state.time + 60000);
 }
 if (shotMode) stageShot(shotMode);
 

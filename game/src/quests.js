@@ -7,68 +7,63 @@ import { landmarkById } from './world.js';
 export const QUESTS = [
   {
     id: 'parcel',
-    title: 'A Parcel for the Lighthouse',
+    title: 'Lighthouse Parcel',
     giver: 'mira',
-    brief: 'Take Mira\'s parcel west to Keeper Tomas at Gullcry Lighthouse.',
-    target: { x: 350, y: 1900, label: 'Gullcry Lighthouse' },
-    reward: 40,
+    brief: '★ Gull Lighthouse',
+    target: { x: 350, y: 1900, label: 'Gull Lighthouse' },
+    wood: 8,
     dialog: [
-      'Mira: "Storm season is coming and Tomas needs his lamp oil, courier."',
-      'Mira: "Follow the west road past the harbor. Mind the slimes!"',
+      'Mira: "Oil for Tomas at the lighthouse. Mind the slimes!"',
     ],
-    done: 'Tomas: "Lamp oil! The Gullcry light will burn bright tonight."',
+    done: 'Tomas: "Oil received — the light burns tonight!"',
   },
   {
     id: 'crystals',
     title: 'Five Star Crystals',
     giver: 'tomas',
-    brief: 'Gather 5 star crystals scattered to the corners of the vale.',
+    brief: '★ ×5',
     target: null,
-    reward: 60,
+    wood: 10,
     dialog: [
-      'Tomas: "The beacon lenses cracked. Star crystals would mend them."',
-      'Tomas: "Five fell across the vale. Your map marks each one."',
+      'Tomas: "Five star crystals — marked on your map."',
     ],
-    done: 'Tomas: "Five crystals, shining like bottled dawn. Take them to Wren."',
+    done: 'Tomas: "All five! Take them to Wren."',
   },
   {
     id: 'beacons',
-    title: 'Relight the Vale Beacons',
+    title: 'Light the Beacons',
     giver: 'wren',
-    brief: 'Light the 4 beacons: mill, castle, observatory and lighthouse.',
+    brief: '🔥 ×4',
     target: null,
-    reward: 90,
+    wood: 12,
     dialog: [
-      'Wren: "Set a crystal in each beacon and the roads will glow again."',
-      'Wren: "Mill first, then the castle, the Frostpeak, and home to Gullcry."',
+      'Wren: "Light all four beacons."',
     ],
-    done: 'Wren: "Look at that — the whole vale is lit like a festival!"',
+    done: 'Wren: "The whole vale glows!"',
   },
   {
     id: 'mine',
-    title: 'Ember for the Deep Mine',
+    title: 'Emberdeep Delivery',
     giver: 'sable',
-    brief: 'Carry Sable\'s chart south-east to Prospector Oka at Emberdeep Mine.',
+    brief: '★ Emberdeep Mine',
     target: { x: 2420, y: 2090, label: 'Emberdeep Mine' },
-    reward: 70,
+    wood: 12,
     dialog: [
-      'Sable: "I charted a safe seam through the badlands. Oka must see it."',
-      'Sable: "Ride the cart if you can — the ember flats are no stroll."',
+      'Sable: "Map for Oka at Emberdeep. Ride the cart!"',
     ],
-    done: 'Oka: "A safe seam! You just saved my whole crew, courier."',
+    done: 'Oka: "A safe vein — you saved us!"',
   },
   {
     id: 'festival',
     title: 'Home for the Festival',
     giver: 'oka',
-    brief: 'Return to Mira in Emberfall Village for the Beacon Festival.',
-    target: { x: 1180, y: 1380, label: 'Emberfall Village' },
-    reward: 120,
+    brief: '★ Ember Village',
+    target: { x: 1180, y: 1380, label: 'Ember Village' },
+    wood: 16,
     dialog: [
-      'Oka: "Take this ember gem to Mira. Tell her the mine sends its thanks."',
-      'Oka: "And courier — stay for the festival. You earned it."',
+      'Oka: "Take this ember gem to Mira."',
     ],
-    done: 'Mira: "Every road lit, every parcel home. Emberfall Vale is yours!"',
+    done: 'Mira: "Every parcel home. The vale is yours!"',
   },
 ];
 
@@ -76,7 +71,7 @@ export function questTarget(quest, state) {
   if (!quest) return null;
   if (quest.id === 'crystals') {
     const next = state.crystals.find((c) => !c.taken);
-    return next ? { x: next.x, y: next.y, label: 'Star crystal' } : null;
+    return next ? { x: next.x, y: next.y, label: 'Star Crystal' } : null;
   }
   if (quest.id === 'beacons') {
     const next = state.beacons.find((b) => !b.lit);
@@ -84,7 +79,7 @@ export function questTarget(quest, state) {
     const near = ['windmill', 'castle', 'observatory', 'lighthouse']
       .map(landmarkById)
       .sort((a, b) => Math.hypot(a.x - next.x, a.y - next.y) - Math.hypot(b.x - next.x, b.y - next.y))[0];
-    return { x: next.x, y: next.y, label: `${near.name} beacon` };
+    return { x: next.x, y: next.y, label: `${near.name} Beacon` };
   }
   return quest.target;
 }

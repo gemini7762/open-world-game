@@ -14,12 +14,12 @@ export function mulberry32(seed) {
 }
 
 export const LANDMARKS = [
-  { id: 'village', name: 'Emberfall Village', x: 1180, y: 1330, icon: '⌂', color: '#ffb454' },
-  { id: 'lighthouse', name: 'Gullcry Lighthouse', x: 300, y: 1880, icon: '♜', color: '#ff6b6b' },
+  { id: 'village', name: 'Ember Village', x: 1180, y: 1330, icon: '⌂', color: '#ffb454' },
+  { id: 'lighthouse', name: 'Gull Lighthouse', x: 300, y: 1880, icon: '♜', color: '#ff6b6b' },
   { id: 'harbor', name: 'Saltwind Harbor', x: 560, y: 980, icon: '⚓', color: '#4ecdc4' },
-  { id: 'windmill', name: 'Barleywind Mill', x: 1620, y: 980, icon: '✿', color: '#ffe66d' },
-  { id: 'castle', name: 'Thornkeep Castle', x: 2050, y: 560, icon: '♞', color: '#c39bff' },
-  { id: 'observatory', name: 'Frostpeak Observatory', x: 2880, y: 420, icon: '★', color: '#9be7ff' },
+  { id: 'windmill', name: 'Wheatmill', x: 1620, y: 980, icon: '✿', color: '#ffe66d' },
+  { id: 'castle', name: 'Thorn Castle', x: 2050, y: 560, icon: '♞', color: '#c39bff' },
+  { id: 'observatory', name: 'Frost Observatory', x: 2880, y: 420, icon: '★', color: '#9be7ff' },
   { id: 'oasis', name: 'Mirage Oasis', x: 2760, y: 1420, icon: '☀', color: '#ffd166' },
   { id: 'mine', name: 'Emberdeep Mine', x: 2380, y: 2050, icon: '◆', color: '#ff8c42' },
 ];
@@ -53,12 +53,12 @@ export function regionAt(x, y) {
 }
 
 export const REGION_NAMES = {
-  coast: 'The Gullcry Coast',
-  snow: 'Frostpeak Highlands',
-  desert: 'The Mirage Dunes',
-  ember: 'Emberdeep Badlands',
-  pine: 'Thornpine Forest',
-  meadow: 'Emberfall Meadows',
+  coast: 'Gull Coast',
+  snow: 'Frost Peaks',
+  desert: 'Mirage Dunes',
+  ember: 'Ember Badlands',
+  pine: 'Thorn Pines',
+  meadow: 'Ember Meadows',
 };
 
 const nearRoad = (x, y, pad) => ROADS.some((road) => road.some(([rx, ry]) => Math.hypot(rx - x, ry - y) < pad));
@@ -126,9 +126,9 @@ export const BEACONS = [
 ];
 
 export const NPCS = [
-  { id: 'mira', name: 'Postmistress Mira', x: 1180, y: 1380, color: '#ff8fab', hat: '#7b2d8b' },
-  { id: 'tomas', name: 'Keeper Tomas', x: 350, y: 1900, color: '#ffd166', hat: '#264653' },
-  { id: 'wren', name: 'Miller Wren', x: 1580, y: 1030, color: '#8ecae6', hat: '#606c38' },
-  { id: 'sable', name: 'Cartographer Sable', x: 2090, y: 640, color: '#c39bff', hat: '#22223b' },
-  { id: 'oka', name: 'Prospector Oka', x: 2420, y: 2090, color: '#ff8c42', hat: '#5f0f40' },
+  { id: 'mira', name: 'Mira', x: 1180, y: 1380, color: '#ff8fab', hat: '#7b2d8b' },
+  { id: 'tomas', name: 'Tomas', x: 350, y: 1900, color: '#ffd166', hat: '#264653' },
+  { id: 'wren', name: 'Wren', x: 1580, y: 1030, color: '#8ecae6', hat: '#606c38' },
+  { id: 'sable', name: 'Sable', x: 2090, y: 640, color: '#c39bff', hat: '#22223b' },
+  { id: 'oka', name: 'Oka', x: 2420, y: 2090, color: '#ff8c42', hat: '#5f0f40' },
 ];
